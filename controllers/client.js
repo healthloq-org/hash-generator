@@ -129,10 +129,16 @@ exports.getFolderOverviewData = async (req, res) => {
 
 exports.getSubscriptionOverview = async (req, res) => {
   try {
+    // Serve the in-memory cache populated at startup so that loading a large
+    // folder (254 k files) doesn't block this endpoint on a fresh HTTP call
+    // to the HealthLOQ backend — which is what caused the missing
+    // Document Protection / Document Verification tabs after a 7-minute boot.
+    if (global.subscriptionDetail?.length) {
+      return res.status(200).json({ data: global.subscriptionDetail, status: "1" });
+    }
     const subscriptionDetails = await getSubscriptionDetail();
-    res.status(200).json({
-      ...subscriptionDetails,
-    });
+    global.subscriptionDetail = subscriptionDetails?.data;
+    res.status(200).json({ ...subscriptionDetails });
   } catch (error) {
     res.status(422).json({
       status: "0",
