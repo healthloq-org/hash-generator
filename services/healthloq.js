@@ -23,6 +23,7 @@ exports.syncHash = async (data) => {
           headers: {
             Authorization: `Bearer ${process.env.REACT_APP_JWT_TOKEN}`,
           },
+          timeout: 120000,
         }
       );
       if (response?.data.status === "1")

@@ -150,7 +150,7 @@ exports.generateHashForPublisher = async (
     const oldData = await this.getDataInObjectFormat();
 
     for await (const entry of scanDirectory(rootFolderPath)) {
-      if (arr.length >= 500) {
+      if (arr.length >= 2000) {
         hasMoreFiles = true;
         break;
       }
@@ -264,132 +264,153 @@ exports.getFolderOverview = async (rootFolderPath) => {
 // Sync orchestration
 // ---------------------------------------------------------------------------
 
-exports.getSyncData = async (syncedData = null) => {
+exports.getSyncData = async (initialSyncedData = null) => {
   try {
     global.isGetSyncDataProcessStart = true;
-    const subscriptionData =
-      global.subscriptionDetail?.find((item) => item?.subscription_type === "publisher") || null;
+    let syncedData = initialSyncedData || (await this.getData());
+    let continueLoop = true;
 
-    if (!subscriptionData || !Object.keys(subscriptionData).length) {
-      global.isGetSyncDataProcessStart = false;
-      logger.warn("getSyncData: publisher subscription not found");
-      syncDocToolLogs({
-        message: "getSyncData => Publisher subscription not found.",
-        error_message: "Publisher subscription not found.",
-        error: null,
-      });
-      return;
-    }
+    while (continueLoop) {
+      const subscriptionData =
+        global.subscriptionDetail?.find((item) => item?.subscription_type === "publisher") || null;
 
-    const ignoreThreshold = subscriptionData?.organization?.ignore_threshold;
-    let hashLimit = parseInt(subscriptionData?.num_monthly_hashes || "0");
-    let todayHashLimit = parseInt(subscriptionData?.current_num_monthly_hashes || "0");
-
-    if (!ignoreThreshold) {
-      if (!hashLimit) {
+      if (!subscriptionData || !Object.keys(subscriptionData).length) {
         global.isGetSyncDataProcessStart = false;
-        logger.warn("getSyncData: invalid subscription information");
+        logger.warn("getSyncData: publisher subscription not found");
         syncDocToolLogs({
-          message: "getSyncData => Invalid subscription information.",
-          error_message: "Invalid subscription information.",
+          message: "getSyncData => Publisher subscription not found.",
+          error_message: "Publisher subscription not found.",
           error: null,
         });
         return;
       }
-      if (hashLimit <= todayHashLimit) {
-        global.isGetSyncDataProcessStart = false;
-        logger.warn("getSyncData: monthly hash limit exceeded");
-        syncDocToolLogs({
-          message: "getSyncData => Monthly document upload limit exceeded.",
-          error_message: "Monthly document upload limit exceeded.",
-          error: null,
+
+      const ignoreThreshold = subscriptionData?.organization?.ignore_threshold;
+      let hashLimit = parseInt(subscriptionData?.num_monthly_hashes || "0");
+      let todayHashLimit = parseInt(subscriptionData?.current_num_monthly_hashes || "0");
+
+      if (!ignoreThreshold) {
+        if (!hashLimit) {
+          global.isGetSyncDataProcessStart = false;
+          logger.warn("getSyncData: invalid subscription information");
+          syncDocToolLogs({
+            message: "getSyncData => Invalid subscription information.",
+            error_message: "Invalid subscription information.",
+            error: null,
+          });
+          return;
+        }
+        if (hashLimit <= todayHashLimit) {
+          global.isGetSyncDataProcessStart = false;
+          logger.warn("getSyncData: monthly hash limit exceeded");
+          syncDocToolLogs({
+            message: "getSyncData => Monthly document upload limit exceeded.",
+            error_message: "Monthly document upload limit exceeded.",
+            error: null,
+          });
+          return;
+        }
+      }
+
+      const { data: latestData, hasMoreFiles, count } = await this.generateHashForPublisher(
+        process.env.ROOT_FOLDER_PATH
+      );
+
+      const syncedHashes = new Set(syncedData.map((item) => item?.hash));
+      // Hashes whose file no longer exists on disk should be removed from HealthLOQ
+      const deletedHashList = syncedData
+        .filter((item) => item?.hash && item?.path && !fs.existsSync(item.path))
+        .map((item) => item.hash);
+      const deletedHashSet = new Set(deletedHashList);
+      let hashList = latestData
+        .filter((item) => !syncedHashes.has(item.hash))
+        .map((item) => item.hash);
+
+      if (!ignoreThreshold) {
+        if (todayHashLimit + hashList.length > hashLimit) {
+          hashList = hashList.slice(0, hashLimit - todayHashLimit);
+        }
+      }
+
+      const updateData = latestData.filter((d) => !syncedHashes.has(d.hash));
+      let newData = syncedData.filter((item) => !deletedHashSet.has(item?.hash)).concat(updateData);
+      let syncStatus = null;
+
+      if (hashList.length || deletedHashList.length) {
+        syncStatus = await syncHash({
+          deletedHashList,
+          hashList,
+          hashCount: todayHashLimit + hashList.length,
+          organization_id: subscriptionData?.organization?.id || null,
         });
-        return;
+        if (syncStatus === "1") {
+          const now = new Date().toISOString();
+          for (const item of latestData) {
+            if (hashList.includes(item.hash)) {
+              logger.info({ fileName: item.fileName }, "hash generated and synced");
+              logSuccess({ path: item.path, fileName: item.fileName, hash: item.hash, processedAt: now });
+            }
+          }
+          this.setData(newData);
+          global.subscriptionDetail = global.subscriptionDetail?.map((item) =>
+            item?.subscription_type === "publisher"
+              ? { ...item, current_num_monthly_hashes: String(todayHashLimit + hashList.length) }
+              : item
+          );
+        }
       }
-    }
 
-    if (!syncedData) {
-      syncedData = await this.getData();
-    }
-
-    const { data: latestData, hasMoreFiles, count } = await this.generateHashForPublisher(
-      process.env.ROOT_FOLDER_PATH
-    );
-
-    const syncedHashes = new Set(syncedData.map((item) => item?.hash));
-    const latestHashes = new Set(latestData.map((item) => item?.hash));
-    // Hashes whose file no longer exists on disk should be removed from HealthLOQ
-    const deletedHashList = syncedData
-      .filter((item) => item?.hash && item?.path && !fs.existsSync(item.path))
-      .map((item) => item.hash);
-    const deletedHashSet = new Set(deletedHashList);
-    let hashList = latestData
-      .filter((item) => !syncedHashes.has(item.hash))
-      .map((item) => item.hash);
-
-    if (!ignoreThreshold) {
-      if (todayHashLimit + hashList.length > hashLimit) {
-        hashList = hashList.slice(0, hashLimit - todayHashLimit);
-      }
-    }
-
-    const updateData = latestData.filter((d) => !syncedHashes.has(d.hash));
-    let newData = syncedData.filter((item) => !deletedHashSet.has(item?.hash)).concat(updateData);
-    let syncStatus = null;
-
-    if (hashList.length || deletedHashList.length) {
-      syncStatus = await syncHash({
-        deletedHashList,
-        hashList,
-        hashCount: todayHashLimit + hashList.length,
-        organization_id: subscriptionData?.organization?.id || null,
-      });
-      if (syncStatus === "1") {
+      if (syncStatus === "0" && hashList.length) {
         const now = new Date().toISOString();
         for (const item of latestData) {
           if (hashList.includes(item.hash)) {
-            logger.info({ fileName: item.fileName }, "hash generated and synced");
-            logSuccess({ path: item.path, fileName: item.fileName, hash: item.hash, processedAt: now });
+            logFailure({ path: item.path, fileName: item.fileName, hash: item.hash, errorCode: "SYNC_API_ERROR", errorMessage: "Blockchain API call failed", processedAt: now });
           }
         }
-        this.setData(newData);
-        global.subscriptionDetail = global.subscriptionDetail?.map((item) =>
-          item?.subscription_type === "publisher"
-            ? { ...item, current_num_monthly_hashes: String(todayHashLimit + hashList.length) }
-            : item
-        );
       }
-    }
 
-    if (syncStatus === "0" && hashList.length) {
-      const now = new Date().toISOString();
-      for (const item of latestData) {
-        if (hashList.includes(item.hash)) {
-          logFailure({ path: item.path, fileName: item.fileName, hash: item.hash, errorCode: "SYNC_API_ERROR", errorMessage: "Blockchain API call failed", processedAt: now });
+      // Log success for files whose hash is already in the backend (synced previously or via
+      // a different path in this run, e.g. a root copy of a subfolder original).
+      // Without this, the stale failure entry for the subfolder file never clears — its hash
+      // is filtered out of hashList by the syncedHashes check, so logSuccess is never reached.
+      if (syncStatus !== "0") {
+        const alreadyProtected = latestData.filter(
+          (d) => syncedHashes.has(d.hash) && !deletedHashSet.has(d.hash)
+        );
+        if (alreadyProtected.length > 0) {
+          const now = new Date().toISOString();
+          for (const item of alreadyProtected) {
+            logSuccess({ path: item.path, fileName: item.fileName, hash: item.hash, processedAt: now });
+          }
+          // Add to publisher cache so these files are skipped on future scans rather than
+          // being re-hashed every cycle with the same no-op result.
+          this.setData(newData.concat(alreadyProtected));
         }
       }
+
+      publisherScriptIsRunningOrNot({
+        is_running: hasMoreFiles,
+        todayHashLimit,
+        syncedData: syncedData.length,
+        hashList: hashList.length,
+        newData: newData.length,
+        deletedHashList: deletedHashList.length,
+        latestData: latestData.length,
+        lastSyncedFile: latestData?.[latestData.length - 1]?.fileName,
+        count,
+      });
+
+      if (hasMoreFiles && syncStatus !== "0") {
+        localStorage.setItem("lastSyncedFile", latestData?.[latestData.length - 1]?.fileName);
+        syncedData = newData;
+      } else {
+        continueLoop = false;
+      }
     }
 
-    publisherScriptIsRunningOrNot({
-      is_running: hasMoreFiles,
-      todayHashLimit,
-      syncedData: syncedData.length,
-      hashList: hashList.length,
-      newData: newData.length,
-      deletedHashList: deletedHashList.length,
-      latestData: latestData.length,
-      lastSyncedFile: latestData?.[latestData.length - 1]?.fileName,
-      count,
-    });
-
-    if (hasMoreFiles && syncStatus !== "0") {
-      localStorage.setItem("lastSyncedFile", latestData?.[latestData.length - 1]?.fileName);
-      await this.getSyncData(newData);
-    } else {
-      localStorage.removeItem("lastSyncedFile");
-      global.isGetSyncDataProcessStart = false;
-      localStorage.setItem("staticData", JSON.stringify({ lastSyncedDate: new Date() }));
-    }
+    localStorage.removeItem("lastSyncedFile");
+    global.isGetSyncDataProcessStart = false;
+    localStorage.setItem("staticData", JSON.stringify({ lastSyncedDate: new Date() }));
   } catch (err) {
     global.isGetSyncDataProcessStart = false;
     logger.error({ err }, "getSyncData: unexpected error");
