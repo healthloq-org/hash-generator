@@ -440,7 +440,11 @@ exports.getSyncData = async (initialSyncedData = null) => {
           for (const item of alreadyProtected) {
             logSuccess({ path: item.path, fileName: item.fileName, hash: item.hash, processedAt: now });
           }
-          this.setData(newData.concat(alreadyProtected));
+          // Include alreadyProtected in newData so subsequent batches' setData()
+          // calls don't overwrite them out of the SQLite inode cache.  Without
+          // this, the cache misses on every restart and re-hashes the full folder.
+          newData = newData.concat(alreadyProtected);
+          this.setData(newData);
         }
       }
 
