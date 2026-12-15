@@ -21,6 +21,12 @@ const stmtLogFailure = db.prepare(
   `INSERT INTO processing_log (file_path, file_name, hash, status, error_code, error_message, processed_at)
    VALUES (?, ?, ?, 'failed', ?, ?, ?)`
 );
+// 'cached' = already on the blockchain from a prior run; clears stale failure
+// entries in the Failed Files list without counting toward Documents Processed.
+const stmtLogCached = db.prepare(
+  `INSERT INTO processing_log (file_path, file_name, hash, status, processed_at)
+   VALUES (?, ?, ?, 'cached', ?)`
+);
 
 exports.logSuccess = (fileData) => {
   try {
@@ -46,6 +52,17 @@ exports.logFailure = (fileData) => {
   } catch (_) {}
 };
 
+exports.logCached = (fileData) => {
+  try {
+    stmtLogCached.run(
+      fileData.path,
+      fileData.fileName || path.basename(fileData.path),
+      fileData.hash || null,
+      fileData.processedAt || new Date().toISOString()
+    );
+  } catch (_) {}
+};
+
 // ── Summary counts ─────────────────────────────────────────────────────────
 
 exports.getSummary = () => {
@@ -59,10 +76,13 @@ exports.getSummary = () => {
   // Fix hour — subHours isn't imported; just use Date arithmetic
   cutoffs.hour = new Date(now.getTime() - 60 * 60 * 1000);
 
+  // Only 'success' and 'failed' count toward Documents Processed.
+  // 'cached' entries exist solely to clear stale failure entries and are excluded.
   const stmt = db.prepare(
     `SELECT status, COUNT(*) AS count
      FROM processing_log
      WHERE processed_at >= ?
+       AND status IN ('success', 'failed')
      GROUP BY status`
   );
 
@@ -123,7 +143,7 @@ exports.getHistogram = (groupBy = "day") => {
     .toISOString();
 
   const rows = db
-    .prepare(`SELECT status, processed_at FROM processing_log WHERE processed_at >= ? ORDER BY processed_at`)
+    .prepare(`SELECT status, processed_at FROM processing_log WHERE processed_at >= ? AND status IN ('success', 'failed') ORDER BY processed_at`)
     .all(sinceISO);
 
   const successMap = {};

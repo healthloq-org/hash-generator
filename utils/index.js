@@ -3,7 +3,7 @@ const path = require("path");
 const { syncHash, getSubscriptionDetail, syncDocToolLogs, publisherScriptIsRunningOrNot } = require("../services/healthloq");
 const { scanDirectory } = require("../services/fileScanner");
 const { hashFile, hashFileSync } = require("../services/hasher");
-const { logSuccess, logFailure, getFailedFiles } = require("../services/healthMetrics");
+const { logSuccess, logFailure, logCached, getFailedFiles } = require("../services/healthMetrics");
 const { isEqual } = require("date-fns");
 const logger = require("../logger");
 const packageJson = require("../package.json");
@@ -428,9 +428,10 @@ exports.getSyncData = async (initialSyncedData = null) => {
         }
       }
 
-      // Log success for files whose hash is already in the backend (synced
+      // Log 'cached' for files whose hash is already in the backend (synced
       // previously or duplicated under a different path in this run).
-      // Without this, stale failure entries in the dashboard never clear.
+      // 'cached' clears stale failure entries from the Failed Files list without
+      // inflating the Documents Processed success count.
       if (syncStatus !== "0") {
         const alreadyProtected = batch.filter(
           (d) => syncedHashes.has(d.hash) && !deletedHashSet.has(d.hash)
@@ -438,7 +439,7 @@ exports.getSyncData = async (initialSyncedData = null) => {
         if (alreadyProtected.length > 0) {
           const now = new Date().toISOString();
           for (const item of alreadyProtected) {
-            logSuccess({ path: item.path, fileName: item.fileName, hash: item.hash, processedAt: now });
+            logCached({ path: item.path, fileName: item.fileName, hash: item.hash, processedAt: now });
           }
           // Include alreadyProtected in newData so subsequent batches' setData()
           // calls don't overwrite them out of the SQLite inode cache.  Without
