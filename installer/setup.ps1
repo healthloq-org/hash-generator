@@ -92,6 +92,19 @@ ALERT_EMAIL=$AlertEmail
     & $nssm set $serviceName Description   "Watches and hashes documents for HealthLOQ verification"
     & $nssm set $serviceName Start         SERVICE_AUTO_START
 
+    # Restart automatically on any exit, with a 10-second delay between attempts
+    & $nssm set $serviceName AppExit        Default Restart
+    & $nssm set $serviceName AppRestartDelay 10000
+
+    # Capture stdout and stderr to rolling log files in ProgramData
+    & $nssm set $serviceName AppStdout     "$logDir\stdout.log"
+    & $nssm set $serviceName AppStderr     "$logDir\stderr.log"
+    & $nssm set $serviceName AppStdoutCreationDisposition 4  # append
+    & $nssm set $serviceName AppStderrCreationDisposition 4  # append
+    & $nssm set $serviceName AppRotateFiles     1
+    & $nssm set $serviceName AppRotateSeconds   86400  # rotate daily
+    & $nssm set $serviceName AppRotateBytes     10485760  # rotate at 10 MB
+
     Log "Starting service..."
     & $nssm start $serviceName
     Log "Done."
