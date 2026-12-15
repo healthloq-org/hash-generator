@@ -5,7 +5,8 @@
 
 $serviceName = "HealthLOQHashGenerator"
 $logDir      = "C:\ProgramData\HealthLOQ"
-$installDir  = (Get-WmiObject Win32_Service -Filter "Name='$serviceName'" -ErrorAction SilentlyContinue)?.PathName
+$svc         = Get-WmiObject Win32_Service -Filter "Name='$serviceName'" -ErrorAction SilentlyContinue
+$installDir  = if ($svc) { $svc.PathName } else { $null }
 
 # Find nssm.exe next to this script, or fall back to the install dir
 $nssm = Join-Path $PSScriptRoot "nssm.exe"
@@ -39,6 +40,7 @@ Write-Host "Starting service..." -ForegroundColor Cyan
 & $nssm start $serviceName
 Start-Sleep -Seconds 5
 
-$status = (Get-Service -Name $serviceName -ErrorAction SilentlyContinue)?.Status
+$svcStatus = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
+$status = if ($svcStatus) { $svcStatus.Status } else { "Not found" }
 Write-Host "Service status: $status" -ForegroundColor Green
 Write-Host "Logs will appear in: $logDir" -ForegroundColor Green
