@@ -13,6 +13,7 @@ import FailedFilesList    from "../components/health/FailedFilesList";
 import ServiceControl      from "../components/health/ServiceControl";
 import MetadataCacheStatus from "../components/health/MetadataCacheStatus";
 import AlertRules          from "../components/health/AlertRules";
+import SupportDiagnostics  from "../components/health/SupportDiagnostics";
 
 const POLL_INTERVAL_MS = 30_000;
 
@@ -202,6 +203,9 @@ export default function HealthDashboard() {
 
         {/* Row 5: Email alerts */}
         <AlertRules />
+
+        {/* Row 6: Support diagnostics */}
+        <SupportDiagnostics />
       </Box>
     </Container>
   );

@@ -385,6 +385,31 @@ exports.verifyCoaDocumentProof = async (params = {}) => {
   }
 };
 
+exports.sendSupportDiagnostics = async (payload = {}) => {
+  try {
+    const response = await axios.post(
+      `${process.env.REACT_APP_HEALTHLOQ_API_BASE_URL}/support/diagnostics`,
+      payload,
+      {
+        headers: {
+          Authorization: `Bearer ${process.env.REACT_APP_JWT_TOKEN}`,
+        },
+        timeout: 30000,
+      }
+    );
+    return response?.data;
+  } catch (error) {
+    if (error.response) {
+      return {
+        status: "0",
+        message: `API Error: ${error.response.status} - ${error.response.statusText}`,
+        details: error.response.data?.message,
+      };
+    }
+    return { status: "0", message: error.message };
+  }
+};
+
 exports.productBatchListForMetaData = async (data = {}) => {
   try {
     const response = await axios.post(

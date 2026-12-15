@@ -80,6 +80,7 @@ app.use("/api", limiter);
 app.use("/public", express.static(path.join(__dirname, "./public")));
 app.use("/api/client", require("./routes/client"));
 app.use("/api/health", require("./routes/health"));
+app.use("/api/support", require("./routes/support"));
 
 // /health is handled by React Router client-side — do NOT add an Express
 // route here or it will intercept the request before the SPA loads.
