@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import {
   Card, CardContent, Typography, Box, Button, TextField,
   Dialog, DialogTitle, DialogContent, DialogActions,
-  Alert, CircularProgress, Collapse, Divider, InputAdornment,
+  Alert, CircularProgress, Collapse, Divider,
 } from "@mui/material";
 import SupportAgentIcon from "@mui/icons-material/SupportAgent";
 import PreviewIcon from "@mui/icons-material/Preview";
@@ -107,19 +107,25 @@ export default function SupportDiagnostics() {
           <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
 
             {/* Log lines setting */}
-            <TextField
-              label="Log lines to include"
-              type="number"
-              size="small"
-              value={lines}
-              onChange={(e) => setLines(e.target.value)}
-              inputProps={{ min: 1, max: 5000 }}
-              InputProps={{
-                endAdornment: <InputAdornment position="end">lines</InputAdornment>,
-              }}
-              helperText="Number of recent log lines to collect (default 500, max 5000)"
-              sx={{ maxWidth: 280 }}
-            />
+            <Box>
+              <Typography variant="body2" color="text.secondary" sx={{ mb: 0.5 }}>
+                Log lines to include
+              </Typography>
+              <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+                <TextField
+                  type="number"
+                  size="small"
+                  value={lines}
+                  onChange={(e) => setLines(e.target.value)}
+                  inputProps={{ min: 1, max: 5000, style: { textAlign: "right", width: 72 } }}
+                  sx={{ "& .MuiInputBase-root": { fontSize: "0.875rem" } }}
+                />
+                <Typography variant="body2" color="text.secondary">lines</Typography>
+              </Box>
+              <Typography variant="caption" color="text.secondary">
+                Number of recent log lines to collect (default 500, max 5000)
+              </Typography>
+            </Box>
 
             {/* Issue description */}
             <TextField
